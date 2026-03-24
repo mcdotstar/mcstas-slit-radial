@@ -25,7 +25,8 @@ SETTING PARAMETERS (
   height=0,
   offset=0,
   int slit=-1,
-  vector positions
+  vector positions,
+  vector widths
 )
 OUTPUT PARAMETERS ()
 SHARE 
@@ -34,6 +35,7 @@ SHARE
 DECLARE
 %{
   double* slits;
+  double* slit_widths;
 %}
 INITIALIZE
 %{
@@ -46,9 +48,12 @@ INITIALIZE
   
   
   slits = calloc((int)number, sizeof(double));
+  slit_widths = calloc((int)number, sizeof(double));
   
   if (!slits)
     printf("Slit_radial_multi: %s: ERROR: Unable to allocate memory for slit centers\n", NAME_CURRENT_COMP);
+  if (!slit_widths)
+    printf("Slit_radial_multi: %s: ERROR: Unable to allocate memory for slit widths\n", NAME_CURRENT_COMP);
     
   // Allow the slit center positions to be specified externally via a vector:
   if (positions != NULL && positions[0] < 2*PI && -2*PI < positions[0]){
@@ -57,6 +62,12 @@ INITIALIZE
     for (int i=0; i<number; ++i){
       slits[i] = fmod(offset + i * slit_spacing, 2*PI);
     }
+  }
+  // Allow the slit widths to be specified externally via a vector:
+  if (widths != NULL && widths[0] > 0){
+  for (int i=0; i<number; ++i) slit_widths[i] = widths[i];
+  } else {
+  for (int i=0; i<number; ++i) slit_widths[i] = slit_width;
   }
 %}
 TRACE
@@ -80,7 +91,7 @@ TRACE
     double th = atan2(x + tout * vx, z + tout * vz);
     // verify that the final position is at distance radii_xz[v]?
     for (int i=0; i<number; ++i){
-      if (fabs(fmod(slits[i] - th, 2*PI)) < slit_width/2.){
+      if (fabs(fmod(slits[i] - th, 2*PI)) < slit_widths[i]/2.){
         slit = i;
         valid_intersect = 1;
       }
@@ -96,6 +107,7 @@ TRACE
 FINALLY
 %{
   if (slits) free(slits);
+  if (slit_widths) free(slit_widths);
 %}
 
 MCDISPLAY
@@ -106,14 +118,14 @@ MCDISPLAY
   int segments = 5;
   for (int i=0; i<number+1; ++i) {
     if (i == 0){
-      a = 2 * slits[i] - slits[i+1] + slit_width/2;
-      b = slits[i] - slit_width/2;
+      a = 2 * slits[i] - slits[i+1] + slit_widths[i]/2;
+      b = slits[i] - slit_widths[i]/2;
     } else if (i == number) {
-      a = slits[i - 1] + slit_width/2;
-      b = 2 * slits[i - 1] - slits[i - 2] - slit_width/2;
+      a = slits[i - 1] + slit_widths[i - 1]/2;
+      b = 2 * slits[i - 1] - slits[i - 2] - slit_widths[i - 1]/2;
     } else {
-      a = slits[i-1] + slit_width/2;
-      b = slits[i] - slit_width/2;
+      a = slits[i-1] + slit_widths[i - 1]/2;
+      b = slits[i] - slit_widths[i]/2;
     }
     for (int j=0; j<segments; ++j) {
       th0 = a + (b-a) * (double)j / (double)segments;

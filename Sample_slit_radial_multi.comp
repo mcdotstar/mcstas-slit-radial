@@ -1,0 +1,153 @@
+/*******************************************************************************
+*
+* McStas, neutron ray-tracing package
+*         Copyright (C) 1997-2007, All rights reserved
+*         Risoe National Laboratory, Roskilde, Denmark
+*         Institut Laue Langevin, Grenoble, France
+*
+* Component: Sample_slit_radial_multi
+*
+* %I
+* Written by: Gregory Tucker
+* Date: Mar. 24 2025
+* Origin: <a href="http://www.ess.eu">ESS</a>
+* An elastic scattering sample which focuses through a radial slit system
+*
+* %End
+*******************************************************************************/
+
+DEFINE COMPONENT Sample_slit_radial_multi
+SETTING PARAMETERS (
+  sample_radius=0.,
+  radius=0,
+  int number=1,
+  slit_width=0,
+  slit_spacing=0,
+  height=0,
+  offset=0,
+  int slit=-1,
+  vector positions,
+  vector widths
+)
+OUTPUT PARAMETERS ()
+SHARE 
+%{
+%}
+DECLARE
+%{
+  double* slits;
+  double* slit_widths;
+  double* weights;
+%}
+INITIALIZE
+%{
+  if (slit_width <= 0) printf("Sample_slit_radial_multi: %s: ERROR: Positive slit_width required!\n", NAME_CURRENT_COMP);
+  if (height <= 0) printf("Sample_slit_radial_multi: %s: ERROR: Positive height required!\n", NAME_CURRENT_COMP);
+  if (radius <= 0) printf("Sample_slit_radial_multi: %s: ERROR: Positive radius required!\n", NAME_CURRENT_COMP); 
+  if (number < 1) number = 1;
+  if (slit_spacing <= 0 && number>1 && positions == NULL) 
+  	printf("Sample_slit_radial_multi: %s: ERROR: Positive slit_spacing or specified slit positions required for multiple slits!\n", NAME_CURRENT_COMP);  
+  
+  
+  slits = calloc((int)number, sizeof(double));
+  slit_widths = calloc((int)number, sizeof(double));
+  weights = calloc((int)number, sizeof(double));
+  
+  if (!slits)
+    printf("Sample_slit_radial_multi: %s: ERROR: Unable to allocate memory for slit centers\n", NAME_CURRENT_COMP);
+  if (!slit_widths)
+    printf("Sample_slit_radial_multi: %s: ERROR: Unable to allocate memory for slit widths\n", NAME_CURRENT_COMP);
+  if (!weights)
+    printf("Sample_slit_radial_multi: %s: ERROR: Unable to allocate memory for slit weights\n", NAME_CURRENT_COMP);
+    
+  // Allow the slit center positions to be specified externally via a vector:
+  if (positions != NULL && positions[0] < 2*PI && -2*PI < positions[0]){
+    for (int i=0; i<number; ++i) slits[i] = positions[i];
+  } else {    
+    for (int i=0; i<number; ++i){
+      slits[i] = fmod(offset + i * slit_spacing, 2*PI);
+    }
+  }
+  // Allow the slit widths to be specified externally via a vector:
+  if (widths != NULL && widths[0] > 0){
+	for (int i=0; i<number; ++i) slit_widths[i] = widths[i];
+  } else {
+	for (int i=0; i<number; ++i) slit_widths[i] = slit_width;
+  }
+  // Calculate the weights for each slit based on their widths:
+  double total_width = 0;
+  for (int i=0; i<number; ++i) total_width += slit_widths[i];
+  double total_weight = (radius * height * total_width) / (4 * M_PI);
+  for (int i=0; i<number; ++i) weights[i] = total_weight * slit_widths[i] / total_width;
+%}
+TRACE
+%{
+double t0=0;
+double t1=0;
+int intersects = sphere_intersect(&t0, &t1, x, y, z, vx, vy, vz, sample_radius);
+if (t0 < 0) t0 = 0;
+if (t1 > 0){
+  double v = sqrt(vx*vx +vy*vy +vz*vz);
+  double through = v * (t1 - t0);
+  double t_at = rand01() * (t1 - t0) + t0;
+  PROP_DT(t_at);
+  
+  // Now pick which slit we scatter through
+  int outgoing = (int)(rand01() * (double) number);
+  // And a random point within the opening
+  double angle = slits[outgoing] + (rand01() - 0.5) * slit_widths[outgoing];
+  double x_out = radius * sin(angle);
+  double z_out = radius * cos(angle);
+  double y_out = (rand01() - 0.5) * height;
+  // To work out what the outgoing velocity direction must be
+  double vx_hat = x_out - x;
+  double vy_hat = y_out - y;
+  double vz_hat = z_out - z;
+  double v_hat = sqrt(vx_hat * vx_hat + vy_hat * vy_hat + vz_hat * vz_hat);
+  vx = v * vx_hat / v_hat;
+  vy = v * vy_hat / v_hat;
+  vz = v * vz_hat / v_hat;
+  // and adjust the normalization by our restriction:
+  p *= weights[outgoing];
+}
+%}
+FINALLY
+%{
+  if (slits) free(slits);
+  if (slit_widths) free(slit_widths);
+  if (weights) free(weights);
+%}
+
+MCDISPLAY
+%{
+  double ya = -height/2.;
+  double yb = height/2.;
+  double xa, xb, za, zb, a, b, th0, th1;
+  int segments = 5;
+  for (int i=0; i<number+1; ++i) {
+    if (i == 0){
+      a = 2 * slits[i] - slits[i+1] + slit_widths[i]/2;
+      b = slits[i] - slit_widths[i]/2;
+    } else if (i == number) {
+      a = slits[i - 1] + slit_widths[i - 1]/2;
+      b = 2 * slits[i - 1] - slits[i - 2] - slit_widths[i - 1]/2;
+    } else {
+      a = slits[i-1] + slit_widths[i - 1]/2;
+      b = slits[i] - slit_widths[i]/2;
+    }
+    for (int j=0; j<segments; ++j) {
+      th0 = a + (b-a) * (double)j / (double)segments;
+      th1 = a + (b-a) * (double)(j+1) / (double)segments;
+      xa = radius * sin(th0);
+      xb = radius * sin(th1);
+      za = radius * cos(th0);
+      zb = radius * cos(th1);
+      multiline(2, xa, ya, za, xb, ya, zb);
+      multiline(2, xa, yb, za, xb, yb, zb);
+      if (j==0) multiline(2, xa, ya, za, xa, yb, za);
+      if (j+1 == segments) multiline(2, xb, ya, zb, xb, yb, zb);
+    }
+ }
+%}
+
+END
