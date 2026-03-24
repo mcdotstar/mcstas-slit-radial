@@ -1,0 +1,4 @@
+mccode-antlr >= 0.20.1
+gitpython
+pytest
+scipp
